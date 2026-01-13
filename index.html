@@ -1,0 +1,298 @@
+import React, { useState, useEffect } from 'react';
+import { User, Activity, Clock, Trash2, LogOut, UserPlus } from 'lucide-react';
+
+export default function FriendActivityTracker() {
+  const [friends, setFriends] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [newName, setNewName] = useState('');
+  const [activity, setActivity] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [notification, setNotification] = useState('');
+
+  useEffect(() => {
+    loadFriends();
+    const savedUser = localStorage.getItem('currentUser');
+    if (savedUser) {
+      setCurrentUser(savedUser);
+    }
+  }, []);
+
+  const loadFriends = async () => {
+    try {
+      const result = await window.storage.list('friend:', true);
+      if (result && result.keys) {
+        const loadedFriends = await Promise.all(
+          result.keys.map(async (key) => {
+            const data = await window.storage.get(key, true);
+            return data ? JSON.parse(data.value) : null;
+          })
+        );
+        setFriends(loadedFriends.filter(Boolean).sort((a, b) => b.lastUpdated - a.lastUpdated));
+      }
+    } catch (error) {
+      console.log('Loading friends...');
+    }
+    setLoading(false);
+  };
+
+  const showNotification = (message) => {
+    setNotification(message);
+    setTimeout(() => setNotification(''), 3000);
+  };
+
+  const handleJoin = () => {
+    if (!newName.trim()) return;
+    
+    const name = newName.trim();
+    setCurrentUser(name);
+    localStorage.setItem('currentUser', name);
+    
+    const existingFriend = friends.find(f => f.name === name);
+    if (!existingFriend) {
+      const newFriend = {
+        name: name,
+        activity: 'เพิ่งเข้ามา',
+        lastUpdated: Date.now(),
+        available: true
+      };
+      
+      window.storage.set(`friend:${name}`, JSON.stringify(newFriend), true)
+        .then(() => {
+          setFriends([newFriend, ...friends]);
+          showNotification(`ยินดีต้อนรับ ${name}!`);
+        });
+    }
+    setNewName('');
+  };
+
+  const handleUpdateActivity = () => {
+    if (!activity.trim() || !currentUser) return;
+
+    const updatedFriend = {
+      name: currentUser,
+      activity: activity.trim(),
+      lastUpdated: Date.now(),
+      available: true
+    };
+
+    window.storage.set(`friend:${currentUser}`, JSON.stringify(updatedFriend), true)
+      .then(() => {
+        setFriends(friends.map(f => 
+          f.name === currentUser ? updatedFriend : f
+        ).sort((a, b) => b.lastUpdated - a.lastUpdated));
+        
+        if (!friends.find(f => f.name === currentUser)) {
+          setFriends([updatedFriend, ...friends]);
+        }
+        
+        showNotification('อัพเดทกิจกรรมแล้ว!');
+        setActivity('');
+      });
+  };
+
+  const handleSetAvailable = (available) => {
+    if (!currentUser) return;
+
+    const currentFriend = friends.find(f => f.name === currentUser);
+    const updatedFriend = {
+      name: currentUser,
+      activity: available ? (currentFriend?.activity || 'ว่าง') : 'ไม่ว่าง',
+      lastUpdated: Date.now(),
+      available: available
+    };
+
+    window.storage.set(`friend:${currentUser}`, JSON.stringify(updatedFriend), true)
+      .then(() => {
+        setFriends(friends.map(f => 
+          f.name === currentUser ? updatedFriend : f
+        ).sort((a, b) => b.lastUpdated - a.lastUpdated));
+        
+        showNotification(available ? 'ตั้งเป็นว่างแล้ว' : 'ตั้งเป็นไม่ว่างแล้ว');
+      });
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    localStorage.removeItem('currentUser');
+    showNotification('ออกจากระบบแล้ว');
+  };
+
+  const handleDeleteFriend = (name) => {
+    window.storage.delete(`friend:${name}`, true)
+      .then(() => {
+        setFriends(friends.filter(f => f.name !== name));
+        showNotification('ลบเพื่อนแล้ว');
+      });
+  };
+
+  const getTimeAgo = (timestamp) => {
+    const seconds = Math.floor((Date.now() - timestamp) / 1000);
+    if (seconds < 60) return 'เมื่อสักครู่';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)} นาทีที่แล้ว`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)} ชั่วโมงที่แล้ว`;
+    return `${Math.floor(seconds / 86400)} วันที่แล้ว`;
+  };
+
+  const getStatusColor = (friend) => {
+    if (!friend.available) return 'bg-red-100 border-red-300';
+    return 'bg-green-100 border-green-300';
+  };
+
+  const getStatusDot = (friend) => {
+    if (!friend.available) return 'bg-red-500';
+    return 'bg-green-500';
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 flex items-center justify-center">
+        <div className="text-gray-600">กำลังโหลด...</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 p-4 md:p-8">
+      {notification && (
+        <div className="fixed top-4 right-4 bg-green-500 text-white px-6 py-3 rounded-lg shadow-lg z-50">
+          {notification}
+        </div>
+      )}
+
+      <div className="max-w-4xl mx-auto">
+        {!currentUser ? (
+          <div className="bg-white rounded-2xl shadow-xl p-8 text-center max-w-md mx-auto">
+            <UserPlus className="mx-auto mb-4 text-purple-600" size={48} />
+            <h1 className="text-3xl font-bold text-gray-800 mb-2">เข้าร่วม</h1>
+            <p className="text-gray-600 mb-6">ใส่ชื่อเพื่อเริ่มใช้งาน</p>
+            
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyPress={(e) => e.key === 'Enter' && handleJoin()}
+              placeholder="ชื่อของคุณ..."
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none mb-4"
+            />
+            
+            <button
+              onClick={handleJoin}
+              disabled={!newName.trim()}
+              className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white font-medium py-3 px-6 rounded-lg transition"
+            >
+              เข้าร่วม
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
+              <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center gap-2">
+                  <User className="text-purple-600" size={24} />
+                  <h2 className="text-2xl font-bold text-gray-800">{currentUser}</h2>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="text-gray-500 hover:text-red-500 transition flex items-center gap-2"
+                >
+                  <LogOut size={18} />
+                  <span className="text-sm">ออก</span>
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    กำลังทำอะไรอยู่
+                  </label>
+                  <input
+                    type="text"
+                    value={activity}
+                    onChange={(e) => setActivity(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && handleUpdateActivity()}
+                    placeholder="เช่น กินข้าว, ดูหนัง, เล่นเกม..."
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none"
+                  />
+                </div>
+
+                <button
+                  onClick={handleUpdateActivity}
+                  disabled={!activity.trim()}
+                  className="w-full bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 text-white font-medium py-3 rounded-lg transition"
+                >
+                  อัพเดทกิจกรรม
+                </button>
+
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleSetAvailable(true)}
+                    className="flex-1 bg-green-500 hover:bg-green-600 text-white font-medium py-2 rounded-lg transition flex items-center justify-center gap-2"
+                  >
+                    <div className="w-3 h-3 bg-white rounded-full"></div>
+                    ว่าง
+                  </button>
+                  <button
+                    onClick={() => handleSetAvailable(false)}
+                    className="flex-1 bg-red-500 hover:bg-red-600 text-white font-medium py-2 rounded-lg transition flex items-center justify-center gap-2"
+                  >
+                    <div className="w-3 h-3 bg-white rounded-full"></div>
+                    ไม่ว่าง
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-xl p-6">
+              <h2 className="text-xl font-bold text-gray-800 mb-4">
+                เพื่อนทั้งหมด ({friends.length})
+              </h2>
+
+              {friends.length === 0 ? (
+                <div className="text-center py-12 text-gray-500">
+                  <Activity className="mx-auto mb-3 text-gray-400" size={48} />
+                  <p>ยังไม่มีเพื่อน</p>
+                  <p className="text-sm">เป็นคนแรก!</p>
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {friends.map((friend) => (
+                    <div
+                      key={friend.name}
+                      className={`border-2 rounded-lg p-4 hover:shadow-md transition group ${getStatusColor(friend)}`}
+                    >
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <div className={`w-3 h-3 rounded-full ${getStatusDot(friend)} animate-pulse`}></div>
+                            <span className="font-semibold text-gray-800 text-lg">{friend.name}</span>
+                            {friend.name === currentUser && (
+                              <span className="text-xs bg-purple-600 text-white px-2 py-1 rounded">คุณ</span>
+                            )}
+                          </div>
+                          <p className="text-gray-700 mb-2">{friend.activity}</p>
+                          <div className="flex items-center gap-1 text-sm text-gray-500">
+                            <Clock size={14} />
+                            <span>{getTimeAgo(friend.lastUpdated)}</span>
+                          </div>
+                        </div>
+                        {friend.name === currentUser && (
+                          <button
+                            onClick={() => handleDeleteFriend(friend.name)}
+                            className="text-gray-400 hover:text-red-500 transition opacity-0 group-hover:opacity-100"
+                            title="ลบ"
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
